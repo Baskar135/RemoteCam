@@ -6,111 +6,56 @@
 <title>RemoteCam</title>
 <script src="peerjs.min.js"></script>
 <style>
-  html,body{margin:0;height:100%;background:#000;color:#fff;
-            font-family:-apple-system,Roboto,sans-serif;text-align:center}
-  video{width:100%;max-height:48vh;background:#111;object-fit:cover}
-  .live{position:fixed;top:10px;left:10px;background:#e11;color:#fff;
-        padding:4px 10px;border-radius:6px;font-weight:bold;font-size:13px}
-  #code{font-size:40px;font-weight:bold;letter-spacing:6px;color:#00FF88;margin:6px}
-  #status{padding:6px;font-size:13px;color:#9ad;min-height:18px}
-  #info{font-size:12px;color:#789;margin-bottom:4px}
-  button{font-size:16px;padding:12px 18px;margin:8px;border:0;border-radius:10px;
-         background:#2a2a2a;color:#fff}
-  button:active{background:#444}
-  .hint{font-size:13px;color:#bbb;padding:0 16px}
+  html,body{margin:0;height:100%;background:#0b0c10;color:#fff;
+            font-family:-apple-system,Roboto,sans-serif;
+            display:flex;align-items:center;justify-content:center;text-align:center}
+  .wrap{padding:32px}
+  .dot{display:inline-block;width:12px;height:12px;border-radius:50%;
+       background:#e11;margin-right:9px;vertical-align:middle;animation:pulse 1.4s infinite}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.25}}
+  .title{font-size:30px;font-weight:700;margin-bottom:12px}
+  .msg{font-size:17px;color:#c9d2da;line-height:1.5}
+  #local{display:none}
 </style>
 </head>
 <body>
-  <div class="live">● LIVE</div>
+  <div class="wrap">
+    <div class="title"><span class="dot"></span>Live</div>
+    <div class="msg">Your camera is streaming to your Mac.</div>
+  </div>
   <video id="local" autoplay playsinline muted></video>
-  <div class="hint">On your Mac, open the viewer and type this code:</div>
-  <div id="code">····</div>
-  <div id="status">starting…</div>
-  <div id="info"></div>
-  <button id="flip">Switch front / back</button>
-  <div id="log" style="position:fixed;bottom:0;left:0;right:0;height:30vh;overflow:auto;
-       background:#0b0b0b;color:#8fffbf;font-family:monospace;font-size:11px;
-       text-align:left;padding:6px;white-space:pre-wrap"></div>
 
 <script>
-/* ===== Free signaling (PeerJS public cloud) + free TURN relay =====
-   If it won't connect across two different networks, make a free account at
-   https://www.metered.ca/tools/openrelay/ and paste YOUR turn credentials here. */
+const PEER_ID = 'baskar-remotecam-a7f3k9q2';
 const ICE = [
   { urls: "stun:stun.l.google.com:19302" },
   { urls: "stun:stun.relay.metered.ca:80" },
-  { urls: "turn:openrelay.metered.ca:80",            username: "openrelayproject", credential: "openrelayproject" },
-  { urls: "turn:openrelay.metered.ca:443",           username: "openrelayproject", credential: "openrelayproject" },
-  { urls: "turn:openrelay.metered.ca:443?transport=tcp", username: "openrelayproject", credential: "openrelayproject" }
+  { urls: "turn:openrelay.metered.ca:80",  username: "openrelayproject", credential: "openrelayproject" },
+  { urls: "turn:openrelay.metered.ca:443", username: "openrelayproject", credential: "openrelayproject" }
 ];
-const MAX_BITRATE = 8_000_000; // 8 Mbps on a good link
+const MAX_BITRATE = 8_000_000;
 
-const statusEl = document.getElementById('status');
-const infoEl   = document.getElementById('info');
-const codeEl   = document.getElementById('code');
 const localVideo = document.getElementById('local');
-const logEl    = document.getElementById('log');
-function log(m){ logEl.textContent += m + "\n"; logEl.scrollTop = logEl.scrollHeight; }
-
 let peer = null, dataConn = null, mediaCall = null, pendingViewerId = null;
-let stream = null, facing = 'environment';
-let retrying = false;
-let skipAudio = false;
-
-// If another app (Camera, Snapchat…) takes the camera, keep trying to grab it
-// back until it's free again, then resume the stream automatically.
-function scheduleRetry(){
-  if (retrying) return;
-  retrying = true;
-  statusEl.textContent = 'camera busy — switching to the free lens…';
-  const tryAgain = async () => {
-    try {
-      await getCamera();                 // re-acquire the same lens
-      retrying = false;
-      statusEl.textContent = 'live';
-    } catch(e){
-      setTimeout(tryAgain, 3000);
-    }
-  };
-  setTimeout(tryAgain, 1200);
-}
+let stream = null, facing = 'environment', retrying = false, skipAudio = false;
 
 async function getCamera(){
-  // Detach watchdogs before stopping old tracks so our own stop() doesn't
-  // look like the camera being taken away.
-  if (stream) stream.getTracks().forEach(t => { t.onended = null; t.onmute = null; t.stop(); });
-
-  // Video is the must-have; get it on its own so a busy microphone can't block it.
+  if (stream) stream.getTracks().forEach(t => { t.onended = null; t.stop(); });
   stream = await navigator.mediaDevices.getUserMedia({
     video: { facingMode: facing, width:{ideal:1920}, height:{ideal:1080}, frameRate:{ideal:30} },
     audio: false
   });
-  // Audio is best-effort — try ONCE. If the mic won't start, never try again
-  // (retrying the mic was disrupting the video and causing a loop).
-  if (!skipAudio) {
+  if (!skipAudio){
     try {
       const amic = await navigator.mediaDevices.getUserMedia({
         audio: { echoCancellation:false, noiseSuppression:false, autoGainControl:false }
       });
       amic.getAudioTracks().forEach(t => stream.addTrack(t));
-      log('audio added');
-    } catch (e) {
-      skipAudio = true;
-      log('audio unavailable (' + e.name + ') — video only from now on');
-    }
+    } catch(e){ skipAudio = true; }
   }
   localVideo.srcObject = stream;
-
   const v = stream.getVideoTracks()[0];
-  if (v){
-    v.contentHint = 'motion';
-    // Camera lost (another app grabbed it) -> start the reconnect loop.
-    v.onended = () => scheduleRetry();
-    const s = v.getSettings();
-    infoEl.textContent = `camera ${s.width||'?'}×${s.height||'?'} @ ${Math.round(s.frameRate||0)}fps`;
-    log('camera READY ' + (s.width||'?') + 'x' + (s.height||'?'));
-  }
-
+  if (v){ v.contentHint = 'motion'; v.onended = () => scheduleRetry(); }
   if (mediaCall && mediaCall.peerConnection){
     const pc = mediaCall.peerConnection;
     const vt = stream.getVideoTracks()[0];
@@ -121,12 +66,7 @@ async function getCamera(){
     if (as && at) await as.replaceTrack(at);
     tuneBitrate(pc);
   }
-
-  // A viewer that connected while the camera was busy — call it now.
-  if (pendingViewerId && !mediaCall){
-    const id = pendingViewerId; pendingViewerId = null;
-    callViewer(id);
-  }
+  if (pendingViewerId && !mediaCall){ const id = pendingViewerId; pendingViewerId = null; callViewer(id); }
 }
 
 async function tuneBitrate(pc){
@@ -140,65 +80,49 @@ async function tuneBitrate(pc){
   try { await vs.setParameters(p); } catch(e){}
 }
 
+function scheduleRetry(){
+  if (retrying) return;
+  retrying = true;
+  const tryAgain = async () => {
+    try { await getCamera(); retrying = false; }
+    catch(e){ setTimeout(tryAgain, 3000); }
+  };
+  setTimeout(tryAgain, 2000);
+}
+
 async function flip(){
   facing = (facing === 'environment') ? 'user' : 'environment';
-  try { await getCamera(); } catch(e){ statusEl.textContent = 'switch failed: ' + e.message; }
+  try { await getCamera(); } catch(e){}
 }
 
 function callViewer(viewerId){
-  if (!stream){ log('ready received, camera NOT ready yet — will call later'); pendingViewerId = viewerId; return; }
+  if (!stream){ pendingViewerId = viewerId; return; }
   if (mediaCall){ try { mediaCall.close(); } catch(e){} }
-  log('CALLING viewer ' + viewerId + ' with ' + stream.getTracks().map(t=>t.kind).join('+'));
   mediaCall = peer.call(viewerId, stream);
-  log('call created: ' + (mediaCall ? 'ok' : 'NULL'));
-  if (mediaCall){
-    mediaCall.on('stream', () => {});
-    mediaCall.on('error', e => log('call error: ' + e));
-    if (mediaCall.peerConnection){
-      mediaCall.peerConnection.onconnectionstatechange = () => {
-        const st = mediaCall.peerConnection.connectionState;
-        statusEl.textContent = 'Mac: ' + st; log('conn state: ' + st);
-      };
-      setTimeout(() => tuneBitrate(mediaCall.peerConnection), 1000);
-    }
+  if (mediaCall && mediaCall.peerConnection){
+    setTimeout(() => tuneBitrate(mediaCall.peerConnection), 1000);
   }
 }
 
-function getCode(){
-  const m = location.search.match(/code=(\d+)/);
-  return m ? m[1] : String(Math.floor(1000 + Math.random() * 9000));
-}
-
 function startPeer(){
-  const code = getCode();          // stable code supplied by the app
-  codeEl.textContent = code;
-  peer = new Peer('baskar-remotecam-' + code, { config: { iceServers: ICE }, debug: 1 });
-
-  peer.on('open', id => { statusEl.textContent = 'ready — waiting for your Mac'; log('peer OPEN ' + id); });
-  peer.on('disconnected', () => { log('broker disconnected — reconnecting'); try { peer.reconnect(); } catch(e){} });
+  peer = new Peer(PEER_ID, { config: { iceServers: ICE } });
+  peer.on('disconnected', () => { try { peer.reconnect(); } catch(e){} });
   peer.on('error', e => {
-    statusEl.textContent = 'network: ' + e.type; log('PEER ERROR ' + e.type);
     if (e.type === 'unavailable-id'){ try{ peer.destroy(); }catch(_){} setTimeout(startPeer, 4000); }
     else if (e.type === 'network'){ setTimeout(() => { try { peer.reconnect(); } catch(_){} }, 2000); }
   });
   peer.on('connection', conn => {
     dataConn = conn;
-    log('viewer connected: ' + conn.peer);
     conn.on('data', msg => {
-      log('data from Mac: ' + msg);
       if (msg === 'ready')  callViewer(conn.peer);
       if (msg === 'switch') flip();
     });
-    conn.on('close', () => { statusEl.textContent = 'Mac disconnected — code still live'; log('viewer data closed'); });
   });
 }
 
-document.getElementById('flip').onclick = flip;
-
 (async () => {
-  startPeer();                              // signaling up first, so a viewer can pair
-  try { await getCamera(); }
-  catch(e){ statusEl.textContent = 'camera error'; log('CAMERA ERROR: ' + e.name + ' ' + e.message); scheduleRetry(); }
+  startPeer();
+  try { await getCamera(); } catch(e){ scheduleRetry(); }
 })();
 </script>
 </body>
