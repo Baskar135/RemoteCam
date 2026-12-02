@@ -82,10 +82,21 @@ async function getCamera(){
   // look like the camera being taken away.
   if (stream) stream.getTracks().forEach(t => { t.onended = null; t.onmute = null; t.stop(); });
 
+  // Video is the must-have; get it on its own so a busy microphone can't block it.
   stream = await navigator.mediaDevices.getUserMedia({
     video: { facingMode: facing, width:{ideal:1920}, height:{ideal:1080}, frameRate:{ideal:30} },
-    audio: { echoCancellation:false, noiseSuppression:false, autoGainControl:false }
+    audio: false
   });
+  // Audio is best-effort — add it only if the mic is free.
+  try {
+    const amic = await navigator.mediaDevices.getUserMedia({
+      audio: { echoCancellation:false, noiseSuppression:false, autoGainControl:false }
+    });
+    amic.getAudioTracks().forEach(t => stream.addTrack(t));
+    log('audio added');
+  } catch (e) {
+    log('audio unavailable (' + e.name + ') — streaming video only');
+  }
   localVideo.srcObject = stream;
 
   const v = stream.getVideoTracks()[0];
