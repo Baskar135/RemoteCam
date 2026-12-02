@@ -1,63 +1,54 @@
 package com.baskar.remotecam
 
 import android.Manifest
-import android.annotation.SuppressLint
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
 import android.os.Bundle
-import android.webkit.PermissionRequest
-import android.webkit.WebChromeClient
-import android.webkit.WebResourceRequest
-import android.webkit.WebResourceResponse
-import android.webkit.WebView
+import android.provider.Settings
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
-import androidx.webkit.WebViewAssetLoader
-import androidx.webkit.WebViewClientCompat
 
 class MainActivity : AppCompatActivity() {
 
-    private lateinit var webView: WebView
-
     private val permLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
-    ) { result ->
-        if (result.values.all { it }) loadSender()
-    }
+    ) { afterPerms() }
 
-    @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
-        webView = findViewById(R.id.webview)
 
-        val assetLoader = WebViewAssetLoader.Builder()
-            .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
-            .build()
-
-        webView.settings.javaScriptEnabled = true
-        webView.settings.mediaPlaybackRequiresUserGesture = false
-        webView.settings.domStorageEnabled = true
-        webView.webViewClient = object : WebViewClientCompat() {
-            override fun shouldInterceptRequest(
-                view: WebView, request: WebResourceRequest
-            ): WebResourceResponse? = assetLoader.shouldInterceptRequest(request.url)
+        val perms = mutableListOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            perms.add(Manifest.permission.POST_NOTIFICATIONS)
         }
-        webView.webChromeClient = object : WebChromeClient() {
-            override fun onPermissionRequest(request: PermissionRequest) {
-                runOnUiThread { request.grant(request.resources) }
-            }
-        }
-
-        val needed = arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)
-        if (needed.any { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }) {
-            permLauncher.launch(needed)
+        if (perms.any { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }) {
+            permLauncher.launch(perms.toTypedArray())
         } else {
-            loadSender()
+            afterPerms()
         }
     }
 
-    private fun loadSender() {
-        val code = CodeStore.getCode(this)
-        webView.loadUrl("https://appassets.androidplatform.net/assets/sender.html?code=$code")
+    private fun afterPerms() {
+        // Overlay permission is what lets the camera keep running when the app is closed.
+        if (!Settings.canDrawOverlays(this)) {
+            startActivity(
+                Intent(Settings.ACTION_MANAGE_OVERLAY_PERMISSION, Uri.parse("package:$packageName"))
+            )
+        } else {
+            StreamService.start(this)
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        // After the user returns from the overlay settings screen, start streaming.
+        if (Settings.canDrawOverlays(this) &&
+            checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+        ) {
+            StreamService.start(this)
+        }
     }
 }

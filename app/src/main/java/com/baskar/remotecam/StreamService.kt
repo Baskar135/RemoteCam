@@ -22,9 +22,9 @@ import androidx.webkit.WebViewAssetLoader
 import androidx.webkit.WebViewClientCompat
 
 /**
- * Keeps the camera broadcasting while the app is in the background or the screen
- * is off. It runs a headless WebView (the same WebRTC page) attached to the window
- * manager, held alive by a foreground service with a visible, honest notification.
+ * Keeps the camera streaming while the app is closed / screen off.
+ * Runs the WebRTC page in a headless WebView attached to the window manager,
+ * kept alive by a foreground service with a visible notification + wake lock.
  */
 class StreamService : Service() {
 
@@ -36,17 +36,14 @@ class StreamService : Service() {
 
     override fun onCreate() {
         super.onCreate()
-        startForeground(NOTIF_ID, buildNotification(CodeStore.getCode(this)))
+        startForeground(NOTIF_ID, buildNotification())
         acquireWakeLock()
         createOverlayWebView()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_STOP) {
-            stopSelf()
-            return START_NOT_STICKY
-        }
-        return START_STICKY  // ask the system to restart us if killed
+        if (intent?.action == ACTION_STOP) { stopSelf(); return START_NOT_STICKY }
+        return START_STICKY
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -71,17 +68,13 @@ class StreamService : Service() {
                 request.grant(request.resources)
             }
         }
-
-        val code = CodeStore.getCode(this)
-        wv.loadUrl("https://appassets.androidplatform.net/assets/sender.html?code=$code")
+        wv.loadUrl("https://appassets.androidplatform.net/assets/sender.html")
 
         val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
         else
             @Suppress("DEPRECATION") WindowManager.LayoutParams.TYPE_PHONE
-
-        // Tiny, non-interactive window so the WebView keeps running off-screen.
         val params = WindowManager.LayoutParams(
             2, 2, type,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
@@ -105,20 +98,16 @@ class StreamService : Service() {
         }
     }
 
-    private fun buildNotification(code: String): Notification {
+    private fun buildNotification(): Notification {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val nm = getSystemService(NotificationManager::class.java)
             if (nm.getNotificationChannel(CHANNEL_ID) == null) {
                 nm.createNotificationChannel(
-                    NotificationChannel(
-                        CHANNEL_ID, "RemoteCam live",
-                        NotificationManager.IMPORTANCE_LOW
-                    )
+                    NotificationChannel(CHANNEL_ID, "RemoteCam", NotificationManager.IMPORTANCE_LOW)
                 )
             }
         }
-
-        val openApp = PendingIntent.getActivity(
+        val open = PendingIntent.getActivity(
             this, 0, Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
@@ -126,27 +115,20 @@ class StreamService : Service() {
             this, 1, Intent(this, StreamService::class.java).setAction(ACTION_STOP),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
-
-        val builder = Notification.Builder(this, CHANNEL_ID)
+        return Notification.Builder(this, CHANNEL_ID)
             .setContentTitle("RemoteCam is live")
-            .setContentText("Camera is streaming • viewer code $code")
+            .setContentText("Your camera is streaming to your Mac")
             .setSmallIcon(R.drawable.ic_launcher_foreground)
             .setOngoing(true)
-            .setContentIntent(openApp)
-            .addAction(
-                Notification.Action.Builder(
-                    R.drawable.ic_launcher_foreground, "Stop", stop
-                ).build()
-            )
-        return builder.build()
+            .setContentIntent(open)
+            .addAction(Notification.Action.Builder(R.drawable.ic_launcher_foreground, "Stop", stop).build())
+            .build()
     }
 
     override fun onDestroy() {
-        try {
-            webView?.let { windowManager?.removeView(it); it.destroy() }
-        } catch (e: Exception) { /* ignore */ }
+        try { webView?.let { windowManager?.removeView(it); it.destroy() } } catch (e: Exception) {}
         webView = null
-        try { wakeLock?.release() } catch (e: Exception) { /* ignore */ }
+        try { wakeLock?.release() } catch (e: Exception) {}
         super.onDestroy()
     }
 
@@ -159,10 +141,6 @@ class StreamService : Service() {
             val i = Intent(ctx, StreamService::class.java)
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) ctx.startForegroundService(i)
             else ctx.startService(i)
-        }
-
-        fun stop(ctx: Context) {
-            ctx.startService(Intent(ctx, StreamService::class.java).setAction(ACTION_STOP))
         }
     }
 }
