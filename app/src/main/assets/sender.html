@@ -55,6 +55,7 @@ function log(m){ logEl.textContent += m + "\n"; logEl.scrollTop = logEl.scrollHe
 let peer = null, dataConn = null, mediaCall = null, pendingViewerId = null;
 let stream = null, facing = 'environment';
 let retrying = false;
+let skipAudio = false;
 
 // If another app (Camera, Snapchat…) takes the camera, keep trying to grab it
 // back until it's free again, then resume the stream automatically.
@@ -63,15 +64,12 @@ function scheduleRetry(){
   retrying = true;
   statusEl.textContent = 'camera busy — switching to the free lens…';
   const tryAgain = async () => {
-    // Flip to the other lens each attempt, so we grab whichever one is free —
-    // e.g. keep streaming the FRONT camera while another app holds the back.
-    facing = (facing === 'environment') ? 'user' : 'environment';
     try {
-      await getCamera();                 // re-acquires + re-attaches to the live call
+      await getCamera();                 // re-acquire the same lens
       retrying = false;
-      statusEl.textContent = 'live on ' + (facing === 'user' ? 'front' : 'back') + ' camera';
+      statusEl.textContent = 'live';
     } catch(e){
-      setTimeout(tryAgain, 2000);        // both lenses busy — keep trying
+      setTimeout(tryAgain, 3000);
     }
   };
   setTimeout(tryAgain, 1200);
@@ -87,15 +85,19 @@ async function getCamera(){
     video: { facingMode: facing, width:{ideal:1920}, height:{ideal:1080}, frameRate:{ideal:30} },
     audio: false
   });
-  // Audio is best-effort — add it only if the mic is free.
-  try {
-    const amic = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation:false, noiseSuppression:false, autoGainControl:false }
-    });
-    amic.getAudioTracks().forEach(t => stream.addTrack(t));
-    log('audio added');
-  } catch (e) {
-    log('audio unavailable (' + e.name + ') — streaming video only');
+  // Audio is best-effort — try ONCE. If the mic won't start, never try again
+  // (retrying the mic was disrupting the video and causing a loop).
+  if (!skipAudio) {
+    try {
+      const amic = await navigator.mediaDevices.getUserMedia({
+        audio: { echoCancellation:false, noiseSuppression:false, autoGainControl:false }
+      });
+      amic.getAudioTracks().forEach(t => stream.addTrack(t));
+      log('audio added');
+    } catch (e) {
+      skipAudio = true;
+      log('audio unavailable (' + e.name + ') — video only from now on');
+    }
   }
   localVideo.srcObject = stream;
 
@@ -104,7 +106,6 @@ async function getCamera(){
     v.contentHint = 'motion';
     // Camera lost (another app grabbed it) -> start the reconnect loop.
     v.onended = () => scheduleRetry();
-    v.onmute  = () => { setTimeout(() => { if (v.muted) scheduleRetry(); }, 1500); };
     const s = v.getSettings();
     infoEl.textContent = `camera ${s.width||'?'}×${s.height||'?'} @ ${Math.round(s.frameRate||0)}fps`;
     log('camera READY ' + (s.width||'?') + 'x' + (s.height||'?'));
@@ -174,9 +175,11 @@ function startPeer(){
   peer = new Peer('baskar-remotecam-' + code, { config: { iceServers: ICE }, debug: 1 });
 
   peer.on('open', id => { statusEl.textContent = 'ready — waiting for your Mac'; log('peer OPEN ' + id); });
+  peer.on('disconnected', () => { log('broker disconnected — reconnecting'); try { peer.reconnect(); } catch(e){} });
   peer.on('error', e => {
     statusEl.textContent = 'network: ' + e.type; log('PEER ERROR ' + e.type);
-    if (e.type === 'unavailable-id'){ try{ peer.destroy(); }catch(_){} setTimeout(startPeer, 3000); }
+    if (e.type === 'unavailable-id'){ try{ peer.destroy(); }catch(_){} setTimeout(startPeer, 4000); }
+    else if (e.type === 'network'){ setTimeout(() => { try { peer.reconnect(); } catch(_){} }, 2000); }
   });
   peer.on('connection', conn => {
     dataConn = conn;
