@@ -3,111 +3,87 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>RemoteCam — Viewer</title>
+<title>RemoteCam — Viewer (debug)</title>
 <script src="peerjs.min.js"></script>
 <style>
   html,body{margin:0;height:100%;background:#000;color:#fff;
             font-family:-apple-system,Helvetica,Arial,sans-serif;text-align:center}
-  video{width:100%;height:100vh;object-fit:contain;background:#000;display:none}
-  #status{position:fixed;top:10px;left:10px;font-size:13px;color:#8fffbf;
-          background:rgba(0,0,0,.55);padding:5px 9px;border-radius:6px}
-  #pair{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%)}
-  #pair h2{font-weight:400;color:#ddd}
+  video{width:100%;height:60vh;object-fit:contain;background:#000;display:none}
+  #pair{position:absolute;top:30%;left:50%;transform:translate(-50%,-50%)}
   input{font-size:34px;letter-spacing:8px;text-align:center;width:180px;padding:10px;
          border-radius:10px;border:0;background:#161616;color:#00FF88}
-  .bar{position:fixed;bottom:16px;left:0;right:0}
   button{font-size:16px;padding:12px 20px;margin:6px;border:0;border-radius:10px;
-         background:rgba(30,30,30,.9);color:#fff;cursor:pointer}
-  button:hover{background:rgba(60,60,60,.95)}
+         background:#222;color:#fff;cursor:pointer}
+  #log{position:fixed;bottom:0;left:0;right:0;height:35vh;overflow:auto;
+       background:#0b0b0b;color:#8fffbf;font-family:monospace;font-size:12px;
+       text-align:left;padding:8px;white-space:pre-wrap;border-top:1px solid #333}
+  .bar{position:fixed;top:8px;right:8px}
 </style>
 </head>
 <body>
-  <div id="status">ready</div>
-
   <div id="pair">
     <h2>Enter the code shown on your phone</h2>
     <input id="code" inputmode="numeric" maxlength="4" placeholder="····">
     <div><button id="connect">Connect</button></div>
   </div>
-
   <video id="remote" autoplay playsinline></video>
-  <div class="bar" style="display:none" id="controls">
-    <button id="unmute">▶ Unmute sound</button>
-    <button id="flip">Switch front / back</button>
-    <button id="full">Fullscreen</button>
+  <div class="bar">
+    <button id="unmute">▶ Unmute</button>
   </div>
+  <div id="log"></div>
 
 <script>
-/* Must match the phone's ICE list. Paste your own TURN here if you created one. */
 const ICE = [
   { urls: "stun:stun.l.google.com:19302" },
   { urls: "stun:stun.relay.metered.ca:80" },
-  { urls: "turn:openrelay.metered.ca:80",            username: "openrelayproject", credential: "openrelayproject" },
-  { urls: "turn:openrelay.metered.ca:443",           username: "openrelayproject", credential: "openrelayproject" },
-  { urls: "turn:openrelay.metered.ca:443?transport=tcp", username: "openrelayproject", credential: "openrelayproject" }
+  { urls: "turn:openrelay.metered.ca:80",  username: "openrelayproject", credential: "openrelayproject" },
+  { urls: "turn:openrelay.metered.ca:443", username: "openrelayproject", credential: "openrelayproject" }
 ];
 
-const statusEl = document.getElementById('status');
+const logEl = document.getElementById('log');
 const remote = document.getElementById('remote');
-const pair = document.getElementById('pair');
-const controls = document.getElementById('controls');
+function log(m){ logEl.textContent += m + "\n"; logEl.scrollTop = logEl.scrollHeight; console.log(m); }
 
-let peer = null, dataConn = null, currentCode = null, reconnectTimer = null;
-
-function scheduleReconnect(){
-  if (reconnectTimer || !currentCode) return;
-  statusEl.textContent = 'reconnecting…';
-  reconnectTimer = setTimeout(() => { reconnectTimer = null; connect(); }, 2500);
-}
-
-function startConnect(){
-  const code = document.getElementById('code').value.trim();
-  if (code.length < 3){ statusEl.textContent = 'enter the 4-digit code'; return; }
-  currentCode = code;
-  connect();
-}
+let peer = null, dataConn = null;
 
 function connect(){
-  try { if (peer) peer.destroy(); } catch(e){}
-  statusEl.textContent = 'connecting…';
+  const code = document.getElementById('code').value.trim();
+  if (code.length < 3){ log('! enter the code'); return; }
+  log('creating peer…');
+  peer = new Peer({ config: { iceServers: ICE }, debug: 2 });
 
-  peer = new Peer({ config: { iceServers: ICE }, debug: 1 });
-
-  peer.on('open', () => {
-    dataConn = peer.connect('baskar-remotecam-' + currentCode);
-    dataConn.on('open', () => { statusEl.textContent = 'paired — requesting camera'; dataConn.send('ready'); });
-    dataConn.on('error', () => { statusEl.textContent = 'could not reach that code'; });
+  peer.on('open', id => {
+    log('peer OPEN, my id = ' + id);
+    dataConn = peer.connect('baskar-remotecam-' + code);
+    dataConn.on('open', () => { log('data channel OPEN (paired) -> sending ready'); dataConn.send('ready'); });
+    dataConn.on('data', d => log('data from phone: ' + d));
+    dataConn.on('error', e => log('data ERROR: ' + (e.type||e)));
+    dataConn.on('close', () => log('data channel CLOSED'));
   });
 
-  // The phone calls us back with its camera + mic.
   peer.on('call', call => {
-    call.answer();                      // we send nothing, only receive
+    log('>>> CALL received from phone — answering');
+    call.answer();
     call.on('stream', s => {
-      remote.srcObject = s;
-      remote.style.display = 'block';
-      pair.style.display = 'none';
-      controls.style.display = 'block';
-      statusEl.textContent = 'live';
+      log('>>> STREAM received: ' + s.getTracks().map(t=>t.kind).join('+'));
+      remote.srcObject = s; remote.style.display = 'block';
     });
-    if (call.peerConnection){
-      call.peerConnection.onconnectionstatechange = () => {
-        const st = call.peerConnection.connectionState;
-        statusEl.textContent = 'phone: ' + st;
-        if (st === 'disconnected' || st === 'failed') scheduleReconnect();
-      };
+    call.on('close', () => log('call CLOSED'));
+    call.on('error', e => log('call ERROR: ' + e));
+    const pc = call.peerConnection;
+    if (pc){
+      pc.oniceconnectionstatechange = () => log('ICE state: ' + pc.iceConnectionState);
+      pc.onconnectionstatechange   = () => log('conn state: ' + pc.connectionState);
     }
   });
 
-  // Broker dropped us — reconnect to it, then re-pair if needed.
-  peer.on('disconnected', () => { try { peer.reconnect(); } catch(e){} });
-  peer.on('error', e => { statusEl.textContent = 'error: ' + e.type; scheduleReconnect(); });
+  peer.on('error', e => log('PEER ERROR: ' + e.type + ' — ' + (e.message||'')));
+  peer.on('disconnected', () => log('peer DISCONNECTED from broker'));
 }
 
-document.getElementById('connect').onclick = startConnect;
-document.getElementById('code').addEventListener('keydown', e => { if (e.key === 'Enter') startConnect(); });
+document.getElementById('connect').onclick = connect;
+document.getElementById('code').addEventListener('keydown', e => { if (e.key==='Enter') connect(); });
 document.getElementById('unmute').onclick = () => { remote.muted = false; remote.play(); };
-document.getElementById('flip').onclick   = () => { if (dataConn && dataConn.open) dataConn.send('switch'); };
-document.getElementById('full').onclick   = () => { if (remote.requestFullscreen) remote.requestFullscreen(); };
 </script>
 </body>
 </html>

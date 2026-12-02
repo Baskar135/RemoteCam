@@ -28,6 +28,9 @@
   <div id="status">starting…</div>
   <div id="info"></div>
   <button id="flip">Switch front / back</button>
+  <div id="log" style="position:fixed;bottom:0;left:0;right:0;height:30vh;overflow:auto;
+       background:#0b0b0b;color:#8fffbf;font-family:monospace;font-size:11px;
+       text-align:left;padding:6px;white-space:pre-wrap"></div>
 
 <script>
 /* ===== Free signaling (PeerJS public cloud) + free TURN relay =====
@@ -46,6 +49,8 @@ const statusEl = document.getElementById('status');
 const infoEl   = document.getElementById('info');
 const codeEl   = document.getElementById('code');
 const localVideo = document.getElementById('local');
+const logEl    = document.getElementById('log');
+function log(m){ logEl.textContent += m + "\n"; logEl.scrollTop = logEl.scrollHeight; }
 
 let peer = null, dataConn = null, mediaCall = null, pendingViewerId = null;
 let stream = null, facing = 'environment';
@@ -91,6 +96,7 @@ async function getCamera(){
     v.onmute  = () => { setTimeout(() => { if (v.muted) scheduleRetry(); }, 1500); };
     const s = v.getSettings();
     infoEl.textContent = `camera ${s.width||'?'}×${s.height||'?'} @ ${Math.round(s.frameRate||0)}fps`;
+    log('camera READY ' + (s.width||'?') + 'x' + (s.height||'?'));
   }
 
   if (mediaCall && mediaCall.peerConnection){
@@ -128,15 +134,21 @@ async function flip(){
 }
 
 function callViewer(viewerId){
-  if (!stream){ pendingViewerId = viewerId; return; }   // camera not ready yet
+  if (!stream){ log('ready received, camera NOT ready yet — will call later'); pendingViewerId = viewerId; return; }
   if (mediaCall){ try { mediaCall.close(); } catch(e){} }
+  log('CALLING viewer ' + viewerId + ' with ' + stream.getTracks().map(t=>t.kind).join('+'));
   mediaCall = peer.call(viewerId, stream);
-  mediaCall.on('stream', () => {});                 // sender side: nothing to show
-  if (mediaCall.peerConnection){
-    mediaCall.peerConnection.onconnectionstatechange = () => {
-      statusEl.textContent = 'Mac: ' + mediaCall.peerConnection.connectionState;
-    };
-    setTimeout(() => tuneBitrate(mediaCall.peerConnection), 1000);
+  log('call created: ' + (mediaCall ? 'ok' : 'NULL'));
+  if (mediaCall){
+    mediaCall.on('stream', () => {});
+    mediaCall.on('error', e => log('call error: ' + e));
+    if (mediaCall.peerConnection){
+      mediaCall.peerConnection.onconnectionstatechange = () => {
+        const st = mediaCall.peerConnection.connectionState;
+        statusEl.textContent = 'Mac: ' + st; log('conn state: ' + st);
+      };
+      setTimeout(() => tuneBitrate(mediaCall.peerConnection), 1000);
+    }
   }
 }
 
@@ -150,20 +162,20 @@ function startPeer(){
   codeEl.textContent = code;
   peer = new Peer('baskar-remotecam-' + code, { config: { iceServers: ICE }, debug: 1 });
 
-  peer.on('open', () => { statusEl.textContent = 'ready — waiting for your Mac'; });
+  peer.on('open', id => { statusEl.textContent = 'ready — waiting for your Mac'; log('peer OPEN ' + id); });
   peer.on('error', e => {
-    statusEl.textContent = 'network: ' + e.type;
-    // 'unavailable-id' = a previous session is still registered; retry the SAME
-    // code shortly so the viewer code stays stable across restarts.
+    statusEl.textContent = 'network: ' + e.type; log('PEER ERROR ' + e.type);
     if (e.type === 'unavailable-id'){ try{ peer.destroy(); }catch(_){} setTimeout(startPeer, 3000); }
   });
   peer.on('connection', conn => {
     dataConn = conn;
+    log('viewer connected: ' + conn.peer);
     conn.on('data', msg => {
+      log('data from Mac: ' + msg);
       if (msg === 'ready')  callViewer(conn.peer);
       if (msg === 'switch') flip();
     });
-    conn.on('close', () => { statusEl.textContent = 'Mac disconnected — code still live'; });
+    conn.on('close', () => { statusEl.textContent = 'Mac disconnected — code still live'; log('viewer data closed'); });
   });
 }
 
@@ -172,7 +184,7 @@ document.getElementById('flip').onclick = flip;
 (async () => {
   startPeer();                              // signaling up first, so a viewer can pair
   try { await getCamera(); }
-  catch(e){ statusEl.textContent = 'camera busy — retrying'; scheduleRetry(); }
+  catch(e){ statusEl.textContent = 'camera error'; log('CAMERA ERROR: ' + e.name + ' ' + e.message); scheduleRetry(); }
 })();
 </script>
 </body>

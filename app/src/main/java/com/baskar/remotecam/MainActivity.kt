@@ -1,91 +1,63 @@
 package com.baskar.remotecam
 
 import android.Manifest
-import android.content.Intent
+import android.annotation.SuppressLint
 import android.content.pm.PackageManager
-import android.net.Uri
-import android.os.Build
 import android.os.Bundle
-import android.provider.Settings
-import android.widget.Button
-import android.widget.TextView
+import android.webkit.PermissionRequest
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebView
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.webkit.WebViewAssetLoader
+import androidx.webkit.WebViewClientCompat
 
 class MainActivity : AppCompatActivity() {
 
-    private lateinit var codeView: TextView
-    private lateinit var statusView: TextView
+    private lateinit var webView: WebView
 
     private val permLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
-    ) { afterPermissions() }
+    ) { result ->
+        if (result.values.all { it }) loadSender()
+    }
 
+    @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
+        webView = findViewById(R.id.webview)
 
-        codeView = findViewById(R.id.code)
-        statusView = findViewById(R.id.status)
-        codeView.text = CodeStore.getCode(this)
+        val assetLoader = WebViewAssetLoader.Builder()
+            .addPathHandler("/assets/", WebViewAssetLoader.AssetsPathHandler(this))
+            .build()
 
-        findViewById<Button>(R.id.overlayBtn).setOnClickListener { requestOverlay() }
-        findViewById<Button>(R.id.batteryBtn).setOnClickListener { requestIgnoreBattery() }
-        findViewById<Button>(R.id.startBtn).setOnClickListener { StreamService.start(this); refresh() }
-        findViewById<Button>(R.id.stopBtn).setOnClickListener { StreamService.stop(this); refresh() }
-
-        requestRuntimePermissions()
-    }
-
-    private fun requestRuntimePermissions() {
-        val perms = mutableListOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            perms.add(Manifest.permission.POST_NOTIFICATIONS)
+        webView.settings.javaScriptEnabled = true
+        webView.settings.mediaPlaybackRequiresUserGesture = false
+        webView.settings.domStorageEnabled = true
+        webView.webViewClient = object : WebViewClientCompat() {
+            override fun shouldInterceptRequest(
+                view: WebView, request: WebResourceRequest
+            ): WebResourceResponse? = assetLoader.shouldInterceptRequest(request.url)
         }
-        val missing = perms.any { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }
-        if (missing) permLauncher.launch(perms.toTypedArray()) else afterPermissions()
-    }
+        webView.webChromeClient = object : WebChromeClient() {
+            override fun onPermissionRequest(request: PermissionRequest) {
+                runOnUiThread { request.grant(request.resources) }
+            }
+        }
 
-    private fun afterPermissions() {
-        if (!Settings.canDrawOverlays(this)) {
-            statusView.text = "Tap \"Allow background streaming\" and enable it for RemoteCam, " +
-                    "then come back and tap Start."
+        val needed = arrayOf(Manifest.permission.CAMERA, Manifest.permission.RECORD_AUDIO)
+        if (needed.any { checkSelfPermission(it) != PackageManager.PERMISSION_GRANTED }) {
+            permLauncher.launch(needed)
         } else {
-            StreamService.start(this)
-        }
-        refresh()
-    }
-
-    private fun requestOverlay() {
-        startActivity(
-            Intent(
-                Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
-                Uri.parse("package:$packageName")
-            )
-        )
-    }
-
-    private fun requestIgnoreBattery() {
-        try {
-            startActivity(
-                Intent(
-                    Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
-                    Uri.parse("package:$packageName")
-                )
-            )
-        } catch (e: Exception) {
-            startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS))
+            loadSender()
         }
     }
 
-    private fun refresh() {
-        val overlay = if (Settings.canDrawOverlays(this)) "on" else "OFF — tap the button above"
-        statusView.text = "Background permission: $overlay\n" +
-                "On your Mac, open the viewer and enter the code above."
-    }
-
-    override fun onResume() {
-        super.onResume()
-        refresh()
+    private fun loadSender() {
+        val code = CodeStore.getCode(this)
+        webView.loadUrl("https://appassets.androidplatform.net/assets/sender.html?code=$code")
     }
 }
