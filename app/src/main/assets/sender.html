@@ -26,6 +26,7 @@
   <video id="local" autoplay playsinline muted></video>
 
 <script>
+// Fixed address shared with the Mac viewer — no code to read or type.
 const PEER_ID = 'baskar-remotecam-a7f3k9q2';
 const ICE = [
   { urls: "stun:stun.l.google.com:19302" },
@@ -41,10 +42,13 @@ let stream = null, facing = 'environment', retrying = false, skipAudio = false;
 
 async function getCamera(){
   if (stream) stream.getTracks().forEach(t => { t.onended = null; t.stop(); });
+
+  // Video first so a busy microphone can't block it.
   stream = await navigator.mediaDevices.getUserMedia({
     video: { facingMode: facing, width:{ideal:1920}, height:{ideal:1080}, frameRate:{ideal:30} },
     audio: false
   });
+  // Audio best-effort, once.
   if (!skipAudio){
     try {
       const amic = await navigator.mediaDevices.getUserMedia({
@@ -54,8 +58,10 @@ async function getCamera(){
     } catch(e){ skipAudio = true; }
   }
   localVideo.srcObject = stream;
+
   const v = stream.getVideoTracks()[0];
   if (v){ v.contentHint = 'motion'; v.onended = () => scheduleRetry(); }
+
   if (mediaCall && mediaCall.peerConnection){
     const pc = mediaCall.peerConnection;
     const vt = stream.getVideoTracks()[0];
@@ -66,6 +72,7 @@ async function getCamera(){
     if (as && at) await as.replaceTrack(at);
     tuneBitrate(pc);
   }
+
   if (pendingViewerId && !mediaCall){ const id = pendingViewerId; pendingViewerId = null; callViewer(id); }
 }
 
