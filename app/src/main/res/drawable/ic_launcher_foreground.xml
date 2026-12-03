@@ -3,10 +3,15 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <path android:fillColor="#ECEFF1"
+    <!-- note / document page -->
+    <path
+        android:fillColor="#ECEFF1"
         android:pathData="M38,28 h24 l10,10 v42 h-34 z"/>
-    <path android:fillColor="#B0BEC5"
+    <!-- folded corner -->
+    <path
+        android:fillColor="#B0BEC5"
         android:pathData="M62,28 v10 h10 z"/>
+    <!-- text lines -->
     <path android:fillColor="#37474F" android:pathData="M44,48 h22 v3 h-22 z"/>
     <path android:fillColor="#37474F" android:pathData="M44,56 h22 v3 h-22 z"/>
     <path android:fillColor="#37474F" android:pathData="M44,64 h16 v3 h-16 z"/>

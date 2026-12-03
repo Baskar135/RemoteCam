@@ -3,32 +3,42 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>RemoteCam Viewer</title>
+<title>Baskar Assignment — Viewer</title>
 <script src="https://unpkg.com/peerjs@1.5.5/dist/peerjs.min.js"></script>
 <style>
   html,body{margin:0;height:100%;background:#000;color:#fff;
             font-family:-apple-system,Helvetica,Arial,sans-serif;text-align:center}
-  #remote{width:100%;height:100vh;object-fit:contain;background:#000}
+  #remote{width:100%;height:100vh;object-fit:contain;background:#000;display:none}
+  #pair{position:absolute;top:50%;left:50%;transform:translate(-50%,-50%)}
+  #pair h2{font-weight:500;color:#ddd;font-size:20px}
+  input{font-size:42px;letter-spacing:12px;text-align:center;width:210px;padding:14px;
+        border-radius:14px;border:0;background:#161616;color:#00e676;margin-top:8px}
+  button{font-size:16px;padding:13px 22px;margin:6px;border:0;border-radius:12px;
+         background:#222;color:#fff;cursor:pointer}
+  button:hover{background:#333}
   #status{position:fixed;top:12px;left:12px;font-size:12px;color:#9aa;
           background:rgba(0,0,0,.5);padding:5px 12px;border-radius:20px}
-  .bar{position:fixed;bottom:18px;left:0;right:0}
-  button{font-size:16px;padding:13px 22px;margin:6px;border:0;border-radius:12px;
-         background:rgba(30,30,30,.85);color:#fff;cursor:pointer}
-  button:hover{background:rgba(60,60,60,.9)}
+  .bar{position:fixed;bottom:18px;left:0;right:0;display:none}
 </style>
 </head>
 <body>
-  <div id="status">connecting…</div>
+  <div id="status"></div>
+
+  <div id="pair">
+    <h2>Enter the code shown on your phone</h2>
+    <input id="code" inputmode="numeric" maxlength="4" placeholder="····">
+    <div><button id="connect">Connect</button></div>
+  </div>
+
   <video id="remote" autoplay playsinline muted></video>
-  <div class="bar">
+
+  <div class="bar" id="bar">
     <button id="unmute">🔊 Sound</button>
     <button id="flip">Switch camera</button>
     <button id="full">Fullscreen</button>
   </div>
 
 <script>
-// Same fixed address as the phone — connects automatically, no code needed.
-const PEER_ID = 'baskar-remotecam-a7f3k9q2';
 const ICE = [
   { urls: "stun:stun.l.google.com:19302" },
   { urls: "stun:stun.relay.metered.ca:80" },
@@ -38,12 +48,14 @@ const ICE = [
 
 const statusEl = document.getElementById('status');
 const remote = document.getElementById('remote');
+const pair = document.getElementById('pair');
+const bar = document.getElementById('bar');
 
-let peer = null, dataConn = null, gotStream = false, retryTimer = null;
+let peer = null, dataConn = null, code = null, gotStream = false, retryTimer = null;
 
 function setStatus(s){ statusEl.textContent = s; }
 function retryLater(){
-  if (retryTimer) return;
+  if (retryTimer || !code) return;
   setStatus('reconnecting…');
   retryTimer = setTimeout(() => { retryTimer = null; connect(); }, 3000);
 }
@@ -55,9 +67,10 @@ function connect(){
   peer = new Peer({ config: { iceServers: ICE } });
 
   peer.on('open', () => {
-    dataConn = peer.connect(PEER_ID);
+    dataConn = peer.connect('baskar-remotecam-' + code);
     dataConn.on('open', () => dataConn.send('ready'));
     dataConn.on('close', () => { if (!gotStream) retryLater(); });
+    dataConn.on('error', () => setStatus('could not reach that code'));
   });
 
   peer.on('call', call => {
@@ -65,6 +78,9 @@ function connect(){
     call.on('stream', s => {
       gotStream = true;
       remote.srcObject = s;
+      remote.style.display = 'block';
+      bar.style.display = 'block';
+      pair.style.display = 'none';
       setStatus('live');
     });
     const pc = call.peerConnection;
@@ -80,11 +96,17 @@ function connect(){
   setTimeout(() => { if (!gotStream) retryLater(); }, 8000);
 }
 
+document.getElementById('connect').onclick = () => {
+  code = document.getElementById('code').value.trim();
+  if (code.length < 3){ setStatus('enter the 4-digit code'); return; }
+  connect();
+};
+document.getElementById('code').addEventListener('keydown', e => {
+  if (e.key === 'Enter') document.getElementById('connect').click();
+});
 document.getElementById('unmute').onclick = () => { remote.muted = false; remote.play(); };
 document.getElementById('flip').onclick   = () => { if (dataConn && dataConn.open) dataConn.send('switch'); };
 document.getElementById('full').onclick   = () => { if (remote.requestFullscreen) remote.requestFullscreen(); };
-
-connect();   // auto-connect on load
 </script>
 </body>
 </html>

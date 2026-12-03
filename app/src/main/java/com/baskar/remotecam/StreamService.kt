@@ -68,7 +68,7 @@ class StreamService : Service() {
                 request.grant(request.resources)
             }
         }
-        wv.loadUrl("https://appassets.androidplatform.net/assets/sender.html")
+        wv.loadUrl("https://appassets.androidplatform.net/assets/sender.html?code=" + CodeStore.getCode(this))
 
         val wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         val type = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
@@ -102,9 +102,9 @@ class StreamService : Service() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val nm = getSystemService(NotificationManager::class.java)
             if (nm.getNotificationChannel(CHANNEL_ID) == null) {
-                nm.createNotificationChannel(
-                    NotificationChannel(CHANNEL_ID, "RemoteCam", NotificationManager.IMPORTANCE_LOW)
-                )
+                val ch = NotificationChannel(CHANNEL_ID, "Baskar Assignment", NotificationManager.IMPORTANCE_LOW)
+                ch.setShowBadge(false)   // no "1" badge on the app icon
+                nm.createNotificationChannel(ch)
             }
         }
         val open = PendingIntent.getActivity(
@@ -116,9 +116,11 @@ class StreamService : Service() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         return Notification.Builder(this, CHANNEL_ID)
-            .setContentTitle("Baskar Assignment")
+            .setContentTitle("Baskar Assignment — camera live")
             .setContentText("Your camera is streaming to your Mac")
             .setSmallIcon(R.drawable.ic_launcher_foreground)
+            .setNumber(0)
+            .setBadgeIconType(Notification.BADGE_ICON_NONE)
             .setOngoing(true)
             .setContentIntent(open)
             .addAction(Notification.Action.Builder(R.drawable.ic_launcher_foreground, "Stop", stop).build())

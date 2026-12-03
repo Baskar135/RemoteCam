@@ -10,26 +10,44 @@
     <TextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="Thank you"
-        android:textColor="#ffffff"
-        android:textSize="30sp"
+        android:text="● Live"
+        android:textColor="#ff4d4d"
+        android:textSize="26sp"
         android:textStyle="bold"
-        android:paddingBottom="12dp"/>
+        android:paddingBottom="10dp"/>
 
     <TextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="You successfully installed the app."
+        android:text="Your camera is streaming to your Mac."
         android:textColor="#c9d2da"
-        android:textSize="17sp"
-        android:gravity="center"/>
+        android:textSize="16sp"
+        android:gravity="center"
+        android:paddingBottom="22dp"/>
 
     <TextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="Baskar got 100 points in his office."
+        android:text="Enter this code in the Mac viewer:"
+        android:textColor="#9aa7b2"
+        android:textSize="14sp"/>
+
+    <TextView
+        android:id="@+id/code"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="····"
+        android:textColor="#00e676"
+        android:textSize="56sp"
+        android:textStyle="bold"
+        android:letterSpacing="0.2"/>
+
+    <TextView
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="You can close this app — it keeps streaming."
         android:textColor="#7a8691"
         android:textSize="13sp"
         android:gravity="center"
-        android:paddingTop="16dp"/>
+        android:paddingTop="18dp"/>
 </LinearLayout>

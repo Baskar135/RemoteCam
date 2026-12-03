@@ -27,7 +27,8 @@
 
 <script>
 // Fixed address shared with the Mac viewer — no code to read or type.
-const PEER_ID = 'baskar-remotecam-a7f3k9q2';
+function getCode(){ const m = location.search.match(/code=(\d+)/); return m ? m[1] : '0000'; }
+const PEER_ID = 'baskar-remotecam-' + getCode();   // this phone's own 4-digit code
 const ICE = [
   { urls: "stun:stun.l.google.com:19302" },
   { urls: "stun:stun.relay.metered.ca:80" },
