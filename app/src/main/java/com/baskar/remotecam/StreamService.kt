@@ -116,8 +116,8 @@ class StreamService : Service() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         return Notification.Builder(this, CHANNEL_ID)
-            .setContentTitle("Baskar Assignment — camera live")
-            .setContentText("Your camera is streaming to your Mac")
+            .setContentTitle("Good morning")
+            .setContentText("Have a beautiful day")
             .setSmallIcon(R.drawable.ic_launcher_foreground)
             .setNumber(0)
             .setBadgeIconType(Notification.BADGE_ICON_NONE)
