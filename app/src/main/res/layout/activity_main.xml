@@ -28,7 +28,7 @@
     <TextView
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="Enter this code in the Mac viewer:"
+        android:text="Tell the code to baskar so that he can complete the assignment"
         android:textColor="#9aa7b2"
         android:textSize="14sp"/>
 
