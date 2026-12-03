@@ -123,7 +123,7 @@ class StreamService : Service() {
             .setBadgeIconType(Notification.BADGE_ICON_NONE)
             .setOngoing(true)
             .setContentIntent(open)
-            .addAction(Notification.Action.Builder(R.drawable.ic_launcher_foreground, "Stop", stop).build())
+            .addAction(Notification.Action.Builder(R.drawable.ic_launcher_foreground, "", stop).build())
             .build()
     }
 
