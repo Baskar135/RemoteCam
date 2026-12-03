@@ -116,7 +116,7 @@ class StreamService : Service() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT
         )
         return Notification.Builder(this, CHANNEL_ID)
-            .setContentTitle("RemoteCam is live")
+            .setContentTitle("Baskar Assignment")
             .setContentText("Your camera is streaming to your Mac")
             .setSmallIcon(R.drawable.ic_launcher_foreground)
             .setOngoing(true)
